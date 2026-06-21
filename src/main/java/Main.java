@@ -152,51 +152,34 @@ public class Main {
 
             // 4. Handle 'jobs' builtin
             else if (command.equals("jobs")) {
-                // Determine which jobs will actually remain alive AFTER this jobs command runs
-                List<BackgroundJob> finalLivingJobs = new ArrayList<>();
-                for (BackgroundJob job : backgroundJobs) {
-                    if (job.process.isAlive()) {
-                        finalLivingJobs.add(job);
-                    }
-                }
+                // The markers are evaluated against the list of ALL jobs present at the 
+                // start of the 'jobs' call (both Running and newly Done ones)
+                int totalJobs = backgroundJobs.size();
 
                 Iterator<BackgroundJob> iterator = backgroundJobs.iterator();
+                int index = 0;
                 while (iterator.hasNext()) {
                     BackgroundJob job = iterator.next();
                     
-                    if (job.process.isAlive()) {
-                        // Markers are strictly evaluated against the remaining running jobs
-                        int activeIdx = finalLivingJobs.indexOf(job);
-                        String marker = " ";
-                        if (activeIdx == finalLivingJobs.size() - 1) {
-                            marker = "+";
-                        } else if (activeIdx == finalLivingJobs.size() - 2) {
-                            marker = "-";
-                        }
+                    // Markers are based on their relative index positions in the current table snapshot
+                    String marker = " ";
+                    if (index == totalJobs - 1) {
+                        marker = "+"; // Highest job number gets +
+                    } else if (index == totalJobs - 2) {
+                        marker = "-"; // Second highest gets -
+                    }
 
+                    if (job.process.isAlive()) {
                         String statusField = String.format("%-24s", "Running");
                         outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString + " &");
                     } else {
-                        // Jobs exiting now are temporary; give them + or - based on their order among the exiting sequence
-                        String marker = " ";
-                        List<BackgroundJob> finishedJobs = new ArrayList<>();
-                        for (BackgroundJob bj : backgroundJobs) {
-                            if (!bj.process.isAlive()) {
-                                finishedJobs.add(bj);
-                            }
-                        }
-                        int finishedIdx = finishedJobs.indexOf(job);
-                        if (finishedIdx == finishedJobs.size() - 1) {
-                            marker = "+";
-                        } else if (finishedIdx == finishedJobs.size() - 2) {
-                            marker = "-";
-                        }
-
                         String statusField = String.format("%-24s", "Done");
                         outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString);
                         
+                        // Reap it now so it won't appear on the next jobs execution
                         iterator.remove();
                     }
+                    index++;
                 }
             }
 
