@@ -18,7 +18,6 @@ public class Main {
                 continue;
             }
 
-            // Split input by spaces to separate the command from its arguments
             String[] splitInput = input.split(" ");
             String command = splitInput[0];
 
@@ -33,11 +32,19 @@ public class Main {
                 System.out.println(arguments);
             }
 
-            // 3. Handle 'type' builtin
+            // 3. Handle 'pwd' builtin
+            else if (command.equals("pwd")) {
+                // Get and print the absolute path of the current directory
+                String currentDir = Path.of("").toAbsolutePath().toString();
+                System.out.println(currentDir);
+            }
+
+            // 4. Handle 'type' builtin
             else if (command.equals("type")) {
                 String arg = input.substring(5).trim();
                 
-                if (arg.equals("echo") || arg.equals("exit") || arg.equals("type")) {
+                // Add 'pwd' to the list of known builtins
+                if (arg.equals("echo") || arg.equals("exit") || arg.equals("type") || arg.equals("pwd")) {
                     System.out.println(arg + " is a shell builtin");
                 } else {
                     String executablePath = findInPath(arg);
@@ -49,22 +56,20 @@ public class Main {
                 }
             }
 
-            // 4. Handle external program execution
+            // 5. Handle external program execution
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
-                    // Reconstruct the full command array for ProcessBuilder
                     List<String> commandList = new ArrayList<>();
-                    commandList.add(command); // Pass the command name directly
+                    commandList.add(command); 
                     for (int i = 1; i < splitInput.length; i++) {
                         commandList.add(splitInput[i]);
                     }
 
-                    // Start the process and redirect its output directly to our terminal
                     ProcessBuilder pb = new ProcessBuilder(commandList);
                     pb.inheritIO(); 
                     Process process = pb.start();
-                    process.waitFor(); // Wait for the program to finish executing
+                    process.waitFor(); 
                 } else {
                     System.out.println(input + ": command not found");
                 }
@@ -72,7 +77,6 @@ public class Main {
         }
     }
 
-    // Helper method to look up an executable in the PATH environment variable
     private static String findInPath(String command) {
         String pathEnv = System.getenv("PATH");
         if (pathEnv != null) {
