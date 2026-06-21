@@ -156,7 +156,8 @@ public class Main {
                     if (job.process.isAlive()) {
                         // Pad status field "Running" to 24 characters
                         String statusField = String.format("%-24s", "Running");
-                        outTarget.println("[ " + job.id + " ] +  " + statusField + job.commandString);
+                        // Fixed strict string formatting to match expected syntax precisely
+                        outTarget.println("[" + job.id + "]+  " + statusField + job.commandString);
                     }
                 }
             }
@@ -244,7 +245,6 @@ public class Main {
                     
                     if (isBackground) {
                         System.out.println("[1] " + process.pid());
-                        // Track background job with the original formatted string matching the test expectations
                         backgroundJobs.add(new BackgroundJob(nextJobId++, process, String.join(" ", commandArgs) + " &"));
                     } else {
                         process.waitFor();
