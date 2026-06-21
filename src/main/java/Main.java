@@ -34,8 +34,8 @@ public class Main {
             String redirectErrFile = null;
             int redirectIndex = -1;
             int redirectErrIndex = -1;
-            boolean isAppend = false;    // For stdout (>> / 1>>)
-            boolean isErrAppend = false; // For stderr (2>>)
+            boolean isAppend = false;    
+            boolean isErrAppend = false; 
 
             for (int i = 0; i < argsList.size(); i++) {
                 String arg = argsList.get(i);
@@ -70,7 +70,6 @@ public class Main {
                 }
             }
 
-            // Extract core arguments before any redirection operator
             List<String> commandArgs = argsList;
             if (redirectIndex != -1) {
                 commandArgs = new ArrayList<>(argsList.subList(0, redirectIndex));
@@ -88,7 +87,6 @@ public class Main {
             FileOutputStream fosOut = null;
             FileOutputStream fosErr = null;
 
-            // Setup file target if stdout redirection is active
             if (redirectIndex != -1 && redirectFile != null) {
                 Path targetFile = currentDir.resolve(redirectFile).normalize();
                 if (targetFile.getParent() != null) {
@@ -98,7 +96,6 @@ public class Main {
                 outTarget = new PrintStream(fosOut);
             }
 
-            // Setup file target if stderr redirection (overwrite or append) is active
             if (redirectErrIndex != -1 && redirectErrFile != null) {
                 Path targetFile = currentDir.resolve(redirectErrFile).normalize();
                 if (targetFile.getParent() != null) {
@@ -126,7 +123,12 @@ public class Main {
                 outTarget.println(currentDir.toString());
             }
 
-            // 4. Handle 'cd' builtin
+            // 4. Handle 'jobs' builtin (Empty implementation for this stage)
+            else if (command.equals("jobs")) {
+                // Intentionally left blank as required
+            }
+
+            // 5. Handle 'cd' builtin
             else if (command.equals("cd")) {
                 if (commandArgs.size() < 2) {
                     if (fosOut != null) fosOut.close();
@@ -155,7 +157,7 @@ public class Main {
                 }
             }
 
-            // 5. Handle 'type' builtin
+            // 6. Handle 'type' builtin (Updated to include 'jobs')
             else if (command.equals("type")) {
                 if (commandArgs.size() < 2) {
                     if (fosOut != null) fosOut.close();
@@ -164,7 +166,7 @@ public class Main {
                 }
                 String arg = commandArgs.get(1);
                 
-                if (arg.equals("echo") || arg.equals("exit") || arg.equals("type") || arg.equals("pwd") || arg.equals("cd")) {
+                if (arg.equals("echo") || arg.equals("exit") || arg.equals("type") || arg.equals("pwd") || arg.equals("cd") || arg.equals("jobs")) {
                     outTarget.println(arg + " is a shell builtin");
                 } else {
                     String executablePath = findInPath(arg);
@@ -176,14 +178,13 @@ public class Main {
                 }
             }
 
-            // 6. Handle external program execution
+            // 7. Handle external program execution
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
                     ProcessBuilder pb = new ProcessBuilder(commandArgs);
                     pb.directory(currentDir.toFile());
                     
-                    // Handle stdout targeting
                     if (redirectIndex != -1 && redirectFile != null) {
                         Path targetFile = currentDir.resolve(redirectFile).normalize();
                         if (isAppend) {
@@ -195,7 +196,6 @@ public class Main {
                         pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                     }
 
-                    // Handle stderr targeting (Supports overwrite and append)
                     if (redirectErrIndex != -1 && redirectErrFile != null) {
                         Path targetFile = currentDir.resolve(redirectErrFile).normalize();
                         if (isErrAppend) {
@@ -214,7 +214,6 @@ public class Main {
                 }
             }
 
-            // Clean up streams safely
             if (fosOut != null) {
                 outTarget.flush();
                 fosOut.close();
