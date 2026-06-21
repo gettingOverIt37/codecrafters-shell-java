@@ -9,6 +9,22 @@ import java.util.Scanner;
 
 public class Main {
     private static Path currentDir = Path.of("").toAbsolutePath();
+    
+    // Background job tracking structures
+    private static class BackgroundJob {
+        int id;
+        Process process;
+        String commandString;
+
+        BackgroundJob(int id, Process process, String commandString) {
+            this.id = id;
+            this.process = process;
+            this.commandString = commandString;
+        }
+    }
+    
+    private static List<BackgroundJob> backgroundJobs = new ArrayList<>();
+    private static int nextJobId = 1;
 
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
@@ -85,7 +101,6 @@ public class Main {
             boolean isBackground = false;
             if (commandArgs.get(commandArgs.size() - 1).equals("&")) {
                 isBackground = true;
-                // Strip the '&' operator from the execution context
                 commandArgs = new ArrayList<>(commandArgs.subList(0, commandArgs.size() - 1));
             }
 
@@ -137,7 +152,13 @@ public class Main {
 
             // 4. Handle 'jobs' builtin
             else if (command.equals("jobs")) {
-                // Keep empty as requested in prior stage specifications
+                for (BackgroundJob job : backgroundJobs) {
+                    if (job.process.isAlive()) {
+                        // Pad status field "Running" to 24 characters
+                        String statusField = String.format("%-24s", "Running");
+                        outTarget.println("[ " + job.id + " ] +  " + statusField + job.commandString);
+                    }
+                }
             }
 
             // 5. Handle 'cd' builtin
@@ -222,10 +243,10 @@ public class Main {
                     Process process = pb.start();
                     
                     if (isBackground) {
-                        // Print background job layout configuration sequentially mapping to process ID
                         System.out.println("[1] " + process.pid());
+                        // Track background job with the original formatted string matching the test expectations
+                        backgroundJobs.add(new BackgroundJob(nextJobId++, process, String.join(" ", commandArgs) + " &"));
                     } else {
-                        // For foreground processes, halt and block thread processing until execution terminates
                         process.waitFor();
                     }
                 } else {
