@@ -12,7 +12,6 @@ public class Main {
 
     private static class BackgroundJob {
         int id;
-        Thread pipelineThread; // Track the pipeline managing thread if backgrounded
         Process singleProcess;
         String commandString;
 
@@ -22,16 +21,8 @@ public class Main {
             this.commandString = commandString;
         }
 
-        BackgroundJob(int id, Thread thread, String commandString) {
-            this.id = id;
-            this.pipelineThread = thread;
-            this.commandString = commandString;
-        }
-
         boolean isAlive() {
-            if (singleProcess != null) return singleProcess.isAlive();
-            if (pipelineThread != null) return pipelineThread.isAlive();
-            return false;
+            return singleProcess != null && singleProcess.isAlive();
         }
     }
 
@@ -107,7 +98,7 @@ public class Main {
 
             if (commandArgs.isEmpty()) continue;
 
-            // --- COMPLEX PIPELINE IMPLEMENTATION (BUILT-INS + EXTERNALS) ---
+            // --- PIPELINE HANDLER (SEQUENTIAL DATASTREAM TRANSFER) ---
             if (commandArgs.contains("|")) {
                 List<List<String>> stages = new ArrayList<>();
                 List<String> currentStage = new ArrayList<>();
@@ -121,102 +112,68 @@ public class Main {
                 }
                 stages.add(currentStage);
 
-                final List<List<String>> finalStages = stages;
-                final String rawCommandString = String.join(" ", commandArgs);
-                final String finalRedirectFile = redirectFile;
-                final boolean finalIsAppend = isAppend;
+                byte[] currentPipelineInput = new byte[0]; // Start with empty input for first stage
 
-                Runnable pipelineRunner = () -> {
-                    try {
-                        int numStages = finalStages.size();
-                        InputStream currentIn = System.in;
+                for (int i = 0; i < stages.size(); i++) {
+                    List<String> stageArgs = stages.get(i);
+                    boolean isLast = (i == stages.size() - 1);
+                    String cmd = stageArgs.get(0);
 
-                        List<Thread> threads = new ArrayList<>();
-                        List<Process> processes = new ArrayList<>();
+                    ByteArrayOutputStream stageOutputBuffer = new ByteArrayOutputStream();
 
-                        for (int i = 0; i < numStages; i++) {
-                            List<String> stageArgs = finalStages.get(i);
-                            boolean isLast = (i == numStages - 1);
+                    if (isBuiltin(cmd)) {
+                        // Execute built-in using our internal routing streams
+                        executeBuiltin(stageArgs, new ByteArrayInputStream(currentPipelineInput), stageOutputBuffer, originalErr);
+                    } else {
+                        // Execute external program via explicit stream piping
+                        String executablePath = findInPath(cmd);
+                        if (executablePath != null) {
+                            ProcessBuilder pb = new ProcessBuilder(stageArgs);
+                            pb.directory(currentDir.toFile());
+                            
+                            // Let standard error leak directly to terminal
+                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
 
-                            OutputStream stageOut = originalOut;
-                            PipedInputStream nextIn = null;
+                            Process p = pb.start();
 
-                            if (!isLast) {
-                                PipedOutputStream po = new PipedOutputStream();
-                                nextIn = new PipedInputStream(po);
-                                stageOut = po;
-                            } else if (finalRedirectFile != null) {
-                                Path targetFile = currentDir.resolve(finalRedirectFile).normalize();
-                                if (targetFile.getParent() != null) {
-                                    Files.createDirectories(targetFile.getParent());
+                            // Feed previous pipeline input into the process stdin
+                            if (currentPipelineInput.length > 0) {
+                                try (OutputStream os = p.getOutputStream()) {
+                                    os.write(currentPipelineInput);
+                                    os.flush();
                                 }
-                                stageOut = new FileOutputStream(targetFile.toFile(), finalIsAppend);
-                            }
-
-                            String cmd = stageArgs.get(0);
-                            final InputStream stageInFinal = currentIn;
-                            final OutputStream stageOutFinal = stageOut;
-
-                            if (isBuiltin(cmd)) {
-                                Thread t = new Thread(() -> {
-                                    try {
-                                        executeBuiltin(stageArgs, stageInFinal, stageOutFinal, originalErr);
-                                    } catch (Exception e) {
-                                        e.printStackTrace(originalErr);
-                                    } finally {
-                                        try { if (stageOutFinal != originalOut) stageOutFinal.close(); } catch (Exception ignored) {}
-                                        try { if (stageInFinal != System.in) stageInFinal.close(); } catch (Exception ignored) {}
-                                    }
-                                });
-                                threads.add(t);
-                                t.start();
                             } else {
-                                ProcessBuilder pb = new ProcessBuilder(stageArgs);
-                                pb.directory(currentDir.toFile());
-                                Process p = pb.start();
-                                processes.add(p);
-
-                                final InputStream pIn = currentIn;
-                                final OutputStream pOut = stageOut;
-
-                                // Thread to copy previous input to process stdin
-                                if (pIn != System.in) {
-                                    Thread tIn = new Thread(() -> {
-                                        try (pIn; OutputStream pos = p.getOutputStream()) {
-                                            pIn.transferTo(pos);
-                                        } catch (IOException ignored) {}
-                                    });
-                                    tIn.start();
-                                }
-
-                                // Thread to copy process stdout to pipeline next stage output
-                                Thread tOut = new Thread(() -> {
-                                    try (InputStream pis = p.getInputStream(); pOut) {
-                                        pis.transferTo(pOut);
-                                    } catch (IOException ignored) {}
-                                });
-                                tOut.start();
-                                threads.add(tOut);
+                                p.getOutputStream().close();
                             }
-                            currentIn = nextIn;
+
+                            // Capture process stdout completely into our buffer
+                            try (InputStream is = p.getInputStream()) {
+                                is.transferTo(stageOutputBuffer);
+                            }
+                            p.waitFor();
+                        } else {
+                            originalErr.println(cmd + ": command not found");
                         }
-
-                        for (Thread t : threads) t.join();
-                        for (Process p : processes) p.waitFor();
-
-                    } catch (Exception e) {
-                        e.printStackTrace(originalErr);
                     }
-                };
 
-                if (isBackground) {
-                    int assignedJobId = getRecycledJobId();
-                    Thread pipelineThread = new Thread(pipelineRunner);
-                    System.out.println("[" + assignedJobId + "] " + pipelineThread.getId());
-                    backgroundJobs.add(new BackgroundJob(assignedJobId, pipelineThread, rawCommandString));
-                    pipelineThread.start();
-                } else {
-                    pipelineRunner.run();
+                    // Forward captured buffer downstream
+                    currentPipelineInput = stageOutputBuffer.toByteArray();
+
+                    // If it's the last stage, push to real terminal stdout or redirection file targets
+                    if (isLast) {
+                        if (redirectFile != null) {
+                            Path targetFile = currentDir.resolve(redirectFile).normalize();
+                            if (targetFile.getParent() != null) {
+                                Files.createDirectories(targetFile.getParent());
+                            }
+                            try (FileOutputStream fos = new FileOutputStream(targetFile.toFile(), isAppend)) {
+                                fos.write(currentPipelineInput);
+                            }
+                        } else {
+                            originalOut.write(currentPipelineInput);
+                            originalOut.flush();
+                        }
+                    }
                 }
                 continue;
             }
