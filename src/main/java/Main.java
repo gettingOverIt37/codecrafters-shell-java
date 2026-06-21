@@ -34,7 +34,8 @@ public class Main {
             String redirectErrFile = null;
             int redirectIndex = -1;
             int redirectErrIndex = -1;
-            boolean isAppend = false; // Track if we need to append or overwrite
+            boolean isAppend = false;    // For stdout (>> / 1>>)
+            boolean isErrAppend = false; // For stderr (2>>)
 
             for (int i = 0; i < argsList.size(); i++) {
                 String arg = argsList.get(i);
@@ -52,8 +53,16 @@ public class Main {
                         redirectFile = argsList.get(i + 1);
                     }
                     break;
+                } else if (arg.equals("2>>")) {
+                    redirectErrIndex = i;
+                    isErrAppend = true;
+                    if (i + 1 < argsList.size()) {
+                        redirectErrFile = argsList.get(i + 1);
+                    }
+                    break;
                 } else if (arg.equals("2>")) {
                     redirectErrIndex = i;
+                    isErrAppend = false;
                     if (i + 1 < argsList.size()) {
                         redirectErrFile = argsList.get(i + 1);
                     }
@@ -79,24 +88,23 @@ public class Main {
             FileOutputStream fosOut = null;
             FileOutputStream fosErr = null;
 
-            // Setup file target if stdout redirection (overwrite or append) is active
+            // Setup file target if stdout redirection is active
             if (redirectIndex != -1 && redirectFile != null) {
                 Path targetFile = currentDir.resolve(redirectFile).normalize();
                 if (targetFile.getParent() != null) {
                     Files.createDirectories(targetFile.getParent());
                 }
-                // Pass the isAppend flag here (true for >>, false for >)
                 fosOut = new FileOutputStream(targetFile.toFile(), isAppend);
                 outTarget = new PrintStream(fosOut);
             }
 
-            // Setup file target if stderr redirection is active
+            // Setup file target if stderr redirection (overwrite or append) is active
             if (redirectErrIndex != -1 && redirectErrFile != null) {
                 Path targetFile = currentDir.resolve(redirectErrFile).normalize();
                 if (targetFile.getParent() != null) {
                     Files.createDirectories(targetFile.getParent());
                 }
-                fosErr = new FileOutputStream(targetFile.toFile());
+                fosErr = new FileOutputStream(targetFile.toFile(), isErrAppend);
                 errTarget = new PrintStream(fosErr);
             }
 
@@ -175,7 +183,7 @@ public class Main {
                     ProcessBuilder pb = new ProcessBuilder(commandArgs);
                     pb.directory(currentDir.toFile());
                     
-                    // Handle stdout targeting (ProcessBuilder natively handles append mode automatically if FileOutputStream is append)
+                    // Handle stdout targeting
                     if (redirectIndex != -1 && redirectFile != null) {
                         Path targetFile = currentDir.resolve(redirectFile).normalize();
                         if (isAppend) {
@@ -187,10 +195,14 @@ public class Main {
                         pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                     }
 
-                    // Handle stderr targeting
+                    // Handle stderr targeting (Supports overwrite and append)
                     if (redirectErrIndex != -1 && redirectErrFile != null) {
                         Path targetFile = currentDir.resolve(redirectErrFile).normalize();
-                        pb.redirectError(targetFile.toFile());
+                        if (isErrAppend) {
+                            pb.redirectError(ProcessBuilder.Redirect.appendTo(targetFile.toFile()));
+                        } else {
+                            pb.redirectError(targetFile.toFile());
+                        }
                     } else {
                         pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                     }
