@@ -13,6 +13,7 @@ public class Main {
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
         PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
 
         while (true) {
             System.out.print("$ ");
@@ -30,7 +31,9 @@ public class Main {
 
             // --- REDIRECTION PARSING ---
             String redirectFile = null;
+            String redirectErrFile = null;
             int redirectIndex = -1;
+            int redirectErrIndex = -1;
 
             for (int i = 0; i < argsList.size(); i++) {
                 String arg = argsList.get(i);
@@ -40,13 +43,21 @@ public class Main {
                         redirectFile = argsList.get(i + 1);
                     }
                     break;
+                } else if (arg.equals("2>")) {
+                    redirectErrIndex = i;
+                    if (i + 1 < argsList.size()) {
+                        redirectErrFile = argsList.get(i + 1);
+                    }
+                    break;
                 }
             }
 
-            // Extract core arguments before the redirection operators
+            // Extract core arguments before any redirection operator
             List<String> commandArgs = argsList;
             if (redirectIndex != -1) {
                 commandArgs = new ArrayList<>(argsList.subList(0, redirectIndex));
+            } else if (redirectErrIndex != -1) {
+                commandArgs = new ArrayList<>(argsList.subList(0, redirectErrIndex));
             }
 
             if (commandArgs.isEmpty()) {
@@ -55,21 +66,34 @@ public class Main {
 
             String command = commandArgs.get(0);
             PrintStream outTarget = originalOut;
-            FileOutputStream fos = null;
+            PrintStream errTarget = originalErr;
+            FileOutputStream fosOut = null;
+            FileOutputStream fosErr = null;
 
-            // Setup file target if redirection is active
+            // Setup file target if stdout redirection is active
             if (redirectIndex != -1 && redirectFile != null) {
                 Path targetFile = currentDir.resolve(redirectFile).normalize();
                 if (targetFile.getParent() != null) {
                     Files.createDirectories(targetFile.getParent());
                 }
-                fos = new FileOutputStream(targetFile.toFile());
-                outTarget = new PrintStream(fos);
+                fosOut = new FileOutputStream(targetFile.toFile());
+                outTarget = new PrintStream(fosOut);
+            }
+
+            // Setup file target if stderr redirection is active
+            if (redirectErrIndex != -1 && redirectErrFile != null) {
+                Path targetFile = currentDir.resolve(redirectErrFile).normalize();
+                if (targetFile.getParent() != null) {
+                    Files.createDirectories(targetFile.getParent());
+                }
+                fosErr = new FileOutputStream(targetFile.toFile());
+                errTarget = new PrintStream(fosErr);
             }
 
             // 1. Handle 'exit' builtin
             if (command.equals("exit")) {
-                if (fos != null) fos.close();
+                if (fosOut != null) fosOut.close();
+                if (fosErr != null) fosErr.close();
                 break;
             }
 
@@ -87,7 +111,8 @@ public class Main {
             // 4. Handle 'cd' builtin
             else if (command.equals("cd")) {
                 if (commandArgs.size() < 2) {
-                    if (fos != null) fos.close();
+                    if (fosOut != null) fosOut.close();
+                    if (fosErr != null) fosErr.close();
                     continue;
                 }
                 String targetPathStr = commandArgs.get(1);
@@ -108,14 +133,15 @@ public class Main {
                 if (Files.exists(targetPath) && Files.isDirectory(targetPath)) {
                     currentDir = targetPath.toAbsolutePath().normalize();
                 } else {
-                    System.err.println("cd: " + targetPathStr + ": No such file or directory");
+                    errTarget.println("cd: " + targetPathStr + ": No such file or directory");
                 }
             }
 
             // 5. Handle 'type' builtin
             else if (command.equals("type")) {
                 if (commandArgs.size() < 2) {
-                    if (fos != null) fos.close();
+                    if (fosOut != null) fosOut.close();
+                    if (fosErr != null) fosErr.close();
                     continue;
                 }
                 String arg = commandArgs.get(1);
@@ -136,30 +162,40 @@ public class Main {
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
-                    // Pass commandArgs directly so Arg #0 matches exactly what was typed
                     ProcessBuilder pb = new ProcessBuilder(commandArgs);
                     pb.directory(currentDir.toFile());
                     
-                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-                    
+                    // Handle stdout targeting
                     if (redirectIndex != -1 && redirectFile != null) {
                         Path targetFile = currentDir.resolve(redirectFile).normalize();
                         pb.redirectOutput(targetFile.toFile());
                     } else {
                         pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                     }
+
+                    // Handle stderr targeting
+                    if (redirectErrIndex != -1 && redirectErrFile != null) {
+                        Path targetFile = currentDir.resolve(redirectErrFile).normalize();
+                        pb.redirectError(targetFile.toFile());
+                    } else {
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    }
                     
                     Process process = pb.start();
                     process.waitFor();
                 } else {
-                    System.err.println(command + ": command not found");
+                    errTarget.println(command + ": command not found");
                 }
             }
 
-            // Safely close the file stream context if used
-            if (fos != null) {
+            // Clean up and close streams safely at the end of the loop iteration
+            if (fosOut != null) {
                 outTarget.flush();
-                fos.close();
+                fosOut.close();
+            }
+            if (fosErr != null) {
+                errTarget.flush();
+                fosErr.close();
             }
         }
     }
