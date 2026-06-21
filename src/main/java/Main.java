@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Scanner;
 
 public class Main {
+    private static Path currentDir = Path.of("").toAbsolutePath();
+
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
 
@@ -18,7 +20,8 @@ public class Main {
                 continue;
             }
 
-            String[] splitInput = input.split(" ");
+            // Split by any sequence of whitespace characters (handles multiple spaces)
+            String[] splitInput = input.split("\\s+");
             String command = splitInput[0];
 
             // 1. Handle 'exit' builtin
@@ -28,23 +31,39 @@ public class Main {
 
             // 2. Handle 'echo' builtin
             else if (command.equals("echo")) {
-                String arguments = input.substring(5);
+                // Safely grab everything after the first whitespace sequence following "echo"
+                String arguments = input.substring(input.indexOf("echo") + 4).trim();
                 System.out.println(arguments);
             }
 
             // 3. Handle 'pwd' builtin
             else if (command.equals("pwd")) {
-                // Get and print the absolute path of the current directory
-                String currentDir = Path.of("").toAbsolutePath().toString();
-                System.out.println(currentDir);
+                System.out.println(currentDir.toString());
             }
 
-            // 4. Handle 'type' builtin
+            // 4. Handle 'cd' builtin
+            else if (command.equals("cd")) {
+                if (splitInput.length < 2) {
+                    continue; // Skip if no path is provided
+                }
+                String targetPathStr = splitInput[1];
+                Path targetPath = Path.of(targetPathStr);
+
+                if (Files.exists(targetPath) && Files.isDirectory(targetPath)) {
+                    currentDir = targetPath.toAbsolutePath().normalize();
+                } else {
+                    System.out.println("cd: " + targetPathStr + ": No such file or directory");
+                }
+            }
+
+            // 5. Handle 'type' builtin
             else if (command.equals("type")) {
-                String arg = input.substring(5).trim();
+                if (splitInput.length < 2) {
+                    continue;
+                }
+                String arg = splitInput[1];
                 
-                // Add 'pwd' to the list of known builtins
-                if (arg.equals("echo") || arg.equals("exit") || arg.equals("type") || arg.equals("pwd")) {
+                if (arg.equals("echo") || arg.equals("exit") || arg.equals("type") || arg.equals("pwd") || arg.equals("cd")) {
                     System.out.println(arg + " is a shell builtin");
                 } else {
                     String executablePath = findInPath(arg);
@@ -56,17 +75,17 @@ public class Main {
                 }
             }
 
-            // 5. Handle external program execution
+            // 6. Handle external program execution
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
                     List<String> commandList = new ArrayList<>();
-                    commandList.add(command); 
-                    for (int i = 1; i < splitInput.length; i++) {
-                        commandList.add(splitInput[i]);
+                    for (String part : splitInput) {
+                        commandList.add(part);
                     }
 
                     ProcessBuilder pb = new ProcessBuilder(commandList);
+                    pb.directory(currentDir.toFile());
                     pb.inheritIO(); 
                     Process process = pb.start();
                     process.waitFor(); 
