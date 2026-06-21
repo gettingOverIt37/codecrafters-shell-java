@@ -1,4 +1,5 @@
 import java.io.File;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -10,9 +11,11 @@ public class Main {
 
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
+        // Save the original system out stream so we can restore it after redirections
+        PrintStream originalOut = System.out;
 
         while (true) {
-            System.out.print("$ ");
+            System.print("$ ");
             System.out.flush();
 
             String input = scanner.nextLine().trim();
@@ -22,6 +25,45 @@ public class Main {
 
             List<String> argsList = parseArguments(input);
             if (argsList.isEmpty()) {
+                continue;
+            }
+
+            // --- REDIRECTION LOGIC ---
+            String redirectFile = null;
+            int redirectIndex = -1;
+
+            // Check if '>' or '1>' is present in the arguments list
+            for (int i = 0; i < argsList.size(); i++) {
+                String arg = argsList.get(i);
+                if (arg.equals(">") || arg.equals("1>")) {
+                    redirectIndex = i;
+                    if (i + 1 < argsList.size()) {
+                        redirectFile = argsList.get(i + 1);
+                    }
+                    break;
+                }
+            }
+
+            // If a redirect operator was found, trim the arguments to exclude the operator and file path
+            if (redirectIndex != -1) {
+                if (redirectFile != null) {
+                    // Resolve file target path relative to currentDir if it's relative
+                    Path targetFile = currentDir.resolve(redirectFile).normalize();
+                    // Ensure parent directories exist
+                    if (targetFile.getParent() != null) {
+                        Files.createDirectories(targetFile.getParent());
+                    }
+                    // Redirect Java's System.out to the target file
+                    PrintStream fileOut = new PrintStream(targetFile.toFile());
+                    System.setOut(fileOut);
+                }
+                // Keep only the arguments before the redirection operator
+                argsList = new ArrayList<>(argsList.subList(0, redirectIndex));
+            }
+
+            if (argsList.isEmpty()) {
+                // Restore stream and continue if there's no command left
+                System.setOut(originalOut);
                 continue;
             }
 
@@ -46,6 +88,7 @@ public class Main {
             // 4. Handle 'cd' builtin
             else if (command.equals("cd")) {
                 if (argsList.size() < 2) {
+                    System.setOut(originalOut);
                     continue;
                 }
                 String targetPathStr = argsList.get(1);
@@ -66,13 +109,14 @@ public class Main {
                 if (Files.exists(targetPath) && Files.isDirectory(targetPath)) {
                     currentDir = targetPath.toAbsolutePath().normalize();
                 } else {
-                    System.out.println("cd: " + targetPathStr + ": No such file or directory");
+                    System.err.println("cd: " + targetPathStr + ": No such file or directory");
                 }
             }
 
             // 5. Handle 'type' builtin
             else if (command.equals("type")) {
                 if (argsList.size() < 2) {
+                    System.setOut(originalOut);
                     continue;
                 }
                 String arg = argsList.get(1);
@@ -89,18 +133,36 @@ public class Main {
                 }
             }
 
-            // 6. Handle external program execution (e.g., cat)
+            // 6. Handle external program execution
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
-                    ProcessBuilder pb = new ProcessBuilder(argsList);
+                    List<String> commandList = new ArrayList<>(argsList);
+                    commandList.set(0, executablePath);
+
+                    ProcessBuilder pb = new ProcessBuilder(commandList);
                     pb.directory(currentDir.toFile());
-                    pb.inheritIO();
+                    
+                    // Direct standard error to original terminal, but pipe stdout manually or let it inherit System.out context
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    if (redirectIndex != -1 && redirectFile != null) {
+                        Path targetFile = currentDir.resolve(redirectFile).normalize();
+                        pb.redirectOutput(targetFile.toFile());
+                    } else {
+                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                    }
+                    
                     Process process = pb.start();
                     process.waitFor();
                 } else {
-                    System.out.println(command + ": command not found");
+                    System.err.println(command + ": command not found");
                 }
+            }
+
+            // ALWAYS reset standard output back to the terminal prompt stream
+            if (System.out != originalOut) {
+                System.out.close();
+                System.setOut(originalOut);
             }
         }
     }
@@ -115,7 +177,6 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
 
-            // 1. Backslashes OUTSIDE of all quotes
             if (c == '\\' && !inSingleQuotes && !inDoubleQuotes) {
                 if (i + 1 < input.length()) {
                     i++; 
@@ -123,16 +184,14 @@ public class Main {
                     hasContent = true;
                 }
             } 
-            // 2. Backslashes INSIDE double quotes
             else if (c == '\\' && inDoubleQuotes) {
                 if (i + 1 < input.length()) {
                     char nextChar = input.charAt(i + 1);
-                    // Only escape if followed by ", \, $, `, or newline
                     if (nextChar == '"' || nextChar == '\\' || nextChar == '$' || nextChar == '`') {
                         currentArg.append(nextChar);
-                        i++; // Skip the escaped character
+                        i++; 
                     } else {
-                        currentArg.append(c); // Treat backslash literally
+                        currentArg.append(c); 
                     }
                     hasContent = true;
                 } else {
@@ -140,17 +199,14 @@ public class Main {
                     hasContent = true;
                 }
             } 
-            // 3. Handle Single Quotes state
             else if (c == '\'' && !inDoubleQuotes) {
                 inSingleQuotes = !inSingleQuotes;
                 hasContent = true;
             } 
-            // 4. Handle Double Quotes state
             else if (c == '"' && !inSingleQuotes) {
                 inDoubleQuotes = !inDoubleQuotes;
                 hasContent = true;
             } 
-            // 5. Handle spaces breaking arguments outside quotes
             else if (c == ' ' && !inSingleQuotes && !inDoubleQuotes) {
                 if (currentArg.length() > 0 || hasContent) {
                     result.add(currentArg.toString());
@@ -158,7 +214,6 @@ public class Main {
                     hasContent = false;
                 }
             } 
-            // 6. Regular characters
             else {
                 currentArg.append(c);
             }
