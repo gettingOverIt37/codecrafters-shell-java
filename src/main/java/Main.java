@@ -24,7 +24,6 @@ public class Main {
     }
     
     private static List<BackgroundJob> backgroundJobs = new ArrayList<>();
-    private static int nextJobId = 1;
 
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
@@ -32,7 +31,7 @@ public class Main {
         PrintStream originalErr = System.err;
 
         while (true) {
-            // 1. Automatic Reaping before the next prompt is displayed
+            // Automatic Reaping before the next prompt is displayed
             reapCompletedJobs(originalOut);
 
             System.out.print("$ ");
@@ -155,7 +154,6 @@ public class Main {
 
             // 4. Handle 'jobs' builtin
             else if (command.equals("jobs")) {
-                // Pre-calculate snapshot bounds for markers across all active jobs
                 int maxId = -1;
                 int secondMaxId = -1;
 
@@ -272,8 +270,10 @@ public class Main {
                     Process process = pb.start();
                     
                     if (isBackground) {
-                        System.out.println("[" + nextJobId + "] " + process.pid());
-                        backgroundJobs.add(new BackgroundJob(nextJobId++, process, String.join(" ", commandArgs)));
+                        // Dynamically calculate the job number using recycling rules
+                        int assignedJobId = getRecycledJobId();
+                        System.out.println("[" + assignedJobId + "] " + process.pid());
+                        backgroundJobs.add(new BackgroundJob(assignedJobId, process, String.join(" ", commandArgs)));
                     } else {
                         process.waitFor();
                     }
@@ -293,7 +293,20 @@ public class Main {
         }
     }
 
-    // Shared reaping logic utilized before prompt and inside jobs builtin
+    // Helper method to compute job numbers according to recycling constraints
+    private static int getRecycledJobId() {
+        if (backgroundJobs.isEmpty()) {
+            return 1;
+        }
+        int maxId = 0;
+        for (BackgroundJob job : backgroundJobs) {
+            if (job.id > maxId) {
+                maxId = job.id;
+            }
+        }
+        return maxId + 1;
+    }
+
     private static void reapCompletedJobs(PrintStream outTarget) {
         int maxId = -1;
         int secondMaxId = -1;
