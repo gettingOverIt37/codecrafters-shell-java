@@ -15,7 +15,7 @@ public class Main {
         PrintStream originalOut = System.out;
 
         while (true) {
-            System.print("$ ");
+            System.out.print("$ ");
             System.out.flush();
 
             String input = scanner.nextLine().trim();
