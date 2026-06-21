@@ -110,6 +110,47 @@ public class Main {
                 continue;
             }
 
+            // --- PIPELINE DETECTOR LOGIC ---
+            int pipeIndex = commandArgs.indexOf("|");
+            if (pipeIndex != -1) {
+                List<String> leftCmdArgs = new ArrayList<>(commandArgs.subList(0, pipeIndex));
+                List<String> rightCmdArgs = new ArrayList<>(commandArgs.subList(pipeIndex + 1, commandArgs.size()));
+
+                if (!leftCmdArgs.isEmpty() && !rightCmdArgs.isEmpty()) {
+                    String leftCmd = leftCmdArgs.get(0);
+                    String rightCmd = rightCmdArgs.get(0);
+
+                    if (findInPath(leftCmd) != null && findInPath(rightCmd) != null) {
+                        ProcessBuilder pbLeft = new ProcessBuilder(leftCmdArgs);
+                        pbLeft.directory(currentDir.toFile());
+
+                        ProcessBuilder pbRight = new ProcessBuilder(rightCmdArgs);
+                        pbRight.directory(currentDir.toFile());
+
+                        // Set up standard environment targets
+                        pbLeft.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                        pbLeft.redirectError(ProcessBuilder.Redirect.INHERIT);
+                        pbRight.redirectError(ProcessBuilder.Redirect.INHERIT);
+                        pbRight.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+
+                        // Fire concurrent execution stream sequence via Java Pipeline API
+                        List<Process> pipeline = ProcessBuilder.startPipeline(List.of(pbLeft, pbRight));
+                        
+                        if (isBackground) {
+                            int assignedJobId = getRecycledJobId();
+                            Process lastProcess = pipeline.get(pipeline.size() - 1);
+                            System.out.println("[" + assignedJobId + "] " + lastProcess.pid());
+                            backgroundJobs.add(new BackgroundJob(assignedJobId, lastProcess, String.join(" ", commandArgs)));
+                        } else {
+                            for (Process p : pipeline) {
+                                p.waitFor();
+                            }
+                        }
+                        continue;
+                    }
+                }
+            }
+
             String command = commandArgs.get(0);
             PrintStream outTarget = originalOut;
             PrintStream errTarget = originalErr;
@@ -238,7 +279,7 @@ public class Main {
                 }
             }
 
-            // 7. Handle external program execution
+            // 7. Handle single external program execution
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
@@ -270,7 +311,6 @@ public class Main {
                     Process process = pb.start();
                     
                     if (isBackground) {
-                        // Dynamically calculate the job number using recycling rules
                         int assignedJobId = getRecycledJobId();
                         System.out.println("[" + assignedJobId + "] " + process.pid());
                         backgroundJobs.add(new BackgroundJob(assignedJobId, process, String.join(" ", commandArgs)));
@@ -293,7 +333,6 @@ public class Main {
         }
     }
 
-    // Helper method to compute job numbers according to recycling constraints
     private static int getRecycledJobId() {
         if (backgroundJobs.isEmpty()) {
             return 1;
