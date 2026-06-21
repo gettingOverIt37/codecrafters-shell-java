@@ -20,7 +20,6 @@ public class Main {
                 continue;
             }
 
-            // Split by any sequence of whitespace characters (handles multiple spaces)
             String[] splitInput = input.split("\\s+");
             String command = splitInput[0];
 
@@ -31,7 +30,6 @@ public class Main {
 
             // 2. Handle 'echo' builtin
             else if (command.equals("echo")) {
-                // Safely grab everything after the first whitespace sequence following "echo"
                 String arguments = input.substring(input.indexOf("echo") + 4).trim();
                 System.out.println(arguments);
             }
@@ -41,14 +39,22 @@ public class Main {
                 System.out.println(currentDir.toString());
             }
 
-            // 4. Handle 'cd' builtin
+            // 4. Handle 'cd' builtin (Supports both Absolute and Relative paths)
             else if (command.equals("cd")) {
                 if (splitInput.length < 2) {
-                    continue; // Skip if no path is provided
+                    continue; 
                 }
                 String targetPathStr = splitInput[1];
-                Path targetPath = Path.of(targetPathStr);
+                Path targetPath;
 
+                // If it's an absolute path, parse it directly; otherwise, resolve it against our current location
+                if (targetPathStr.startsWith("/")) {
+                    targetPath = Path.of(targetPathStr);
+                } else {
+                    targetPath = currentDir.resolve(targetPathStr).normalize();
+                }
+
+                // Verify if the calculated directory path actually exists
                 if (Files.exists(targetPath) && Files.isDirectory(targetPath)) {
                     currentDir = targetPath.toAbsolutePath().normalize();
                 } else {
