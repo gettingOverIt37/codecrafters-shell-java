@@ -10,13 +10,22 @@ public class Main {
 
             String input = scanner.nextLine().trim();
 
-            // Check if the command is "exit"
+            // 1. Handle 'exit' builtin
             if (input.equals("exit") || input.startsWith("exit ")) {
-                break; // Break the loop to terminate the program cleanly
+                break;
             }
 
-            // If it's not a builtin command, handle it as an invalid command
-            System.out.println(input + ": command not found");
+            // 2. Handle 'echo' builtin
+            else if (input.startsWith("echo ")) {
+                // Extract everything after "echo " (5 characters)
+                String arguments = input.substring(5);
+                System.out.println(arguments);
+            }
+
+            // 3. Handle invalid commands
+            else {
+                System.out.println(input + ": command not found");
+            }
         }
     }
 }
