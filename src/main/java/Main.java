@@ -98,7 +98,7 @@ public class Main {
 
             if (commandArgs.isEmpty()) continue;
 
-            // --- PIPELINE HANDLER (CONCURRENT THREADED STREAM TRANSFER) ---
+            // --- PIPELINE HANDLER (CONCURRENT THREAD ROUTING ENVIRONMENT) ---
             if (commandArgs.contains("|")) {
                 List<List<String>> stages = new ArrayList<>();
                 List<String> currentStage = new ArrayList<>();
@@ -161,7 +161,6 @@ public class Main {
                         Process process = pb.start();
                         activeProcesses.add(process);
 
-                        // Async pump stdin forward down the loop 
                         if (currentIn != System.in) {
                             Thread inputPump = new Thread(() -> {
                                 try (currentIn; OutputStream os = process.getOutputStream()) {
@@ -178,7 +177,6 @@ public class Main {
                             try { process.getOutputStream().close(); } catch (IOException ignored) {}
                         }
 
-                        // Async pump stdout without blocking on EOF parameters
                         Thread outputPump = new Thread(() -> {
                             try (InputStream is = process.getInputStream(); currentOut) {
                                 byte[] buffer = new byte[1024];
@@ -196,7 +194,6 @@ public class Main {
                     pipelineIn = nextStageIn;
                 }
 
-                // If not running in the background, block until foreground operations terminate cleanly
                 if (!isBackground) {
                     for (Thread t : activeThreads) t.join();
                     for (Process p : activeProcesses) p.waitFor();
