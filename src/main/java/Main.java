@@ -20,7 +20,7 @@ public class Main {
                 continue;
             }
 
-            // Parse arguments handling single and double quotes correctly
+            // Parse arguments handling single quotes, double quotes, and backslashes
             List<String> argsList = parseArguments(input);
             if (argsList.isEmpty()) {
                 continue;
@@ -106,7 +106,7 @@ public class Main {
         }
     }
 
-    // Comprehensive parser tracking single quotes, double quotes, and unquoted states
+    // Custom parser updated to handle backslash escaping outside quotes
     private static List<String> parseArguments(String input) {
         List<String> result = new ArrayList<>();
         StringBuilder currentArg = new StringBuilder();
@@ -117,16 +117,20 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
 
-            if (c == '\'' && !inDoubleQuotes) {
-                // Toggle single quotes state only if we aren't currently inside double quotes
+            // Handle backslash escaping outside quotes
+            if (c == '\\' && !inSingleQuotes && !inDoubleQuotes) {
+                if (i + 1 < input.length()) {
+                    i++; // Move to the escaped character
+                    currentArg.append(input.charAt(i));
+                    hasContent = true;
+                }
+            } else if (c == '\'' && !inDoubleQuotes) {
                 inSingleQuotes = !inSingleQuotes;
                 hasContent = true;
             } else if (c == '"' && !inSingleQuotes) {
-                // Toggle double quotes state only if we aren't currently inside single quotes
                 inDoubleQuotes = !inDoubleQuotes;
                 hasContent = true;
             } else if (c == ' ' && !inSingleQuotes && !inDoubleQuotes) {
-                // Space outside any quotes terminates the current argument block
                 if (currentArg.length() > 0 || hasContent) {
                     result.add(currentArg.toString());
                     currentArg.setLength(0);
