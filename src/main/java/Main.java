@@ -39,7 +39,7 @@ public class Main {
                 System.out.println(currentDir.toString());
             }
 
-            // 4. Handle 'cd' builtin (Supports both Absolute and Relative paths)
+            // 4. Handle 'cd' builtin (Supports Absolute, Relative, and Home directory paths)
             else if (command.equals("cd")) {
                 if (splitInput.length < 2) {
                     continue; 
@@ -47,10 +47,21 @@ public class Main {
                 String targetPathStr = splitInput[1];
                 Path targetPath;
 
-                // If it's an absolute path, parse it directly; otherwise, resolve it against our current location
-                if (targetPathStr.startsWith("/")) {
+                // Handle the tilde (~) expansion for the home directory
+                if (targetPathStr.equals("~")) {
+                    String homeEnv = System.getenv("HOME");
+                    if (homeEnv == null) {
+                        // Fallback for Windows environments during local testing
+                        homeEnv = System.getenv("USERPROFILE");
+                    }
+                    targetPath = Path.of(homeEnv);
+                } 
+                // Handle absolute paths
+                else if (targetPathStr.startsWith("/")) {
                     targetPath = Path.of(targetPathStr);
-                } else {
+                } 
+                // Handle relative paths
+                else {
                     targetPath = currentDir.resolve(targetPathStr).normalize();
                 }
 
