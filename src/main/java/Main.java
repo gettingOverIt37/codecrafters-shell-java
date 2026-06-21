@@ -32,6 +32,9 @@ public class Main {
         PrintStream originalErr = System.err;
 
         while (true) {
+            // 1. Automatic Reaping before the next prompt is displayed
+            reapCompletedJobs(originalOut);
+
             System.out.print("$ ");
             System.out.flush();
 
@@ -152,7 +155,7 @@ public class Main {
 
             // 4. Handle 'jobs' builtin
             else if (command.equals("jobs")) {
-                // Find the highest and second-highest job IDs across the current snapshot
+                // Pre-calculate snapshot bounds for markers across all active jobs
                 int maxId = -1;
                 int secondMaxId = -1;
 
@@ -169,7 +172,6 @@ public class Main {
                 while (iterator.hasNext()) {
                     BackgroundJob job = iterator.next();
                     
-                    // Markers are consistently matched against the pre-computed snapshot bounds
                     String marker = " ";
                     if (job.id == maxId) {
                         marker = "+";
@@ -183,8 +185,6 @@ public class Main {
                     } else {
                         String statusField = String.format("%-24s", "Done");
                         outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString);
-                        
-                        // Reap the finished job from the table context
                         iterator.remove();
                     }
                 }
@@ -289,6 +289,38 @@ public class Main {
             if (fosErr != null) {
                 errTarget.flush();
                 fosErr.close();
+            }
+        }
+    }
+
+    // Shared reaping logic utilized before prompt and inside jobs builtin
+    private static void reapCompletedJobs(PrintStream outTarget) {
+        int maxId = -1;
+        int secondMaxId = -1;
+
+        for (BackgroundJob job : backgroundJobs) {
+            if (job.id > maxId) {
+                secondMaxId = maxId;
+                maxId = job.id;
+            } else if (job.id > secondMaxId) {
+                secondMaxId = job.id;
+            }
+        }
+
+        Iterator<BackgroundJob> iterator = backgroundJobs.iterator();
+        while (iterator.hasNext()) {
+            BackgroundJob job = iterator.next();
+            if (!job.process.isAlive()) {
+                String marker = " ";
+                if (job.id == maxId) {
+                    marker = "+";
+                } else if (job.id == secondMaxId) {
+                    marker = "-";
+                }
+
+                String statusField = String.format("%-24s", "Done");
+                outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString);
+                iterator.remove();
             }
         }
     }
