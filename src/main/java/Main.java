@@ -151,13 +151,13 @@ public class Main {
                 outTarget.println(currentDir.toString());
             }
 
-            // 4. Handle 'jobs' builtin (Includes reaping and unique status layouts)
+            // 4. Handle 'jobs' builtin (Dynamically shifting markers across all checked items)
             else if (command.equals("jobs")) {
-                // Keep track of all living jobs first to properly compute +/- markers
-                List<BackgroundJob> livingJobs = new ArrayList<>();
+                // Determine layout order matching current list configuration
+                List<BackgroundJob> initialLivingJobs = new ArrayList<>();
                 for (BackgroundJob job : backgroundJobs) {
                     if (job.process.isAlive()) {
-                        livingJobs.add(job);
+                        initialLivingJobs.add(job);
                     }
                 }
 
@@ -166,24 +166,38 @@ public class Main {
                     BackgroundJob job = iterator.next();
                     
                     if (job.process.isAlive()) {
-                        // Calculate relative marker among living active items
-                        int activeIdx = livingJobs.indexOf(job);
+                        int activeIdx = initialLivingJobs.indexOf(job);
                         String marker = " ";
-                        if (activeIdx == livingJobs.size() - 1) {
+                        if (activeIdx == initialLivingJobs.size() - 1) {
                             marker = "+";
-                        } else if (activeIdx == livingJobs.size() - 2) {
+                        } else if (activeIdx == initialLivingJobs.size() - 2) {
                             marker = "-";
                         }
 
                         String statusField = String.format("%-24s", "Running");
                         outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString + " &");
                     } else {
-                        // Process has exited: Print with status Done and NO trailing '&'
-                        String marker = "+"; // Default to primary marker for reaped standalone stage jobs
+                        // Dynamically compute markers for the items being printed as Done
+                        int activeIdx = initialLivingJobs.indexOf(job);
+                        String marker = " ";
+                        if (activeIdx != -1) {
+                            if (activeIdx == initialLivingJobs.size() - 1) {
+                                marker = "+";
+                            } else if (activeIdx == initialLivingJobs.size() - 2) {
+                                marker = "-";
+                            }
+                        } else {
+                            // If it died before this loop run, check overall relative historical order
+                            int totalAliveCount = 0;
+                            for (BackgroundJob bj : backgroundJobs) {
+                                if (bj.process.isAlive()) totalAliveCount++;
+                            }
+                            if (totalAliveCount == 0) marker = "+";
+                        }
+
                         String statusField = String.format("%-24s", "Done");
                         outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString);
                         
-                        // Reap the completed background task from the tracking collection
                         iterator.remove();
                     }
                 }
@@ -272,7 +286,6 @@ public class Main {
                     
                     if (isBackground) {
                         System.out.println("[" + nextJobId + "] " + process.pid());
-                        // Keep track of the core command name string
                         backgroundJobs.add(new BackgroundJob(nextJobId++, process, String.join(" ", commandArgs)));
                     } else {
                         process.waitFor();
