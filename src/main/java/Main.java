@@ -11,7 +11,6 @@ import java.util.Scanner;
 public class Main {
     private static Path currentDir = Path.of("").toAbsolutePath();
     
-    // Background job tracking structures
     private static class BackgroundJob {
         int id;
         Process process;
@@ -151,13 +150,13 @@ public class Main {
                 outTarget.println(currentDir.toString());
             }
 
-            // 4. Handle 'jobs' builtin (Dynamically shifting markers across all checked items)
+            // 4. Handle 'jobs' builtin
             else if (command.equals("jobs")) {
-                // Determine layout order matching current list configuration
-                List<BackgroundJob> initialLivingJobs = new ArrayList<>();
+                // Determine which jobs will actually remain alive AFTER this jobs command runs
+                List<BackgroundJob> finalLivingJobs = new ArrayList<>();
                 for (BackgroundJob job : backgroundJobs) {
                     if (job.process.isAlive()) {
-                        initialLivingJobs.add(job);
+                        finalLivingJobs.add(job);
                     }
                 }
 
@@ -166,33 +165,31 @@ public class Main {
                     BackgroundJob job = iterator.next();
                     
                     if (job.process.isAlive()) {
-                        int activeIdx = initialLivingJobs.indexOf(job);
+                        // Markers are strictly evaluated against the remaining running jobs
+                        int activeIdx = finalLivingJobs.indexOf(job);
                         String marker = " ";
-                        if (activeIdx == initialLivingJobs.size() - 1) {
+                        if (activeIdx == finalLivingJobs.size() - 1) {
                             marker = "+";
-                        } else if (activeIdx == initialLivingJobs.size() - 2) {
+                        } else if (activeIdx == finalLivingJobs.size() - 2) {
                             marker = "-";
                         }
 
                         String statusField = String.format("%-24s", "Running");
                         outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString + " &");
                     } else {
-                        // Dynamically compute markers for the items being printed as Done
-                        int activeIdx = initialLivingJobs.indexOf(job);
+                        // Jobs exiting now are temporary; give them + or - based on their order among the exiting sequence
                         String marker = " ";
-                        if (activeIdx != -1) {
-                            if (activeIdx == initialLivingJobs.size() - 1) {
-                                marker = "+";
-                            } else if (activeIdx == initialLivingJobs.size() - 2) {
-                                marker = "-";
+                        List<BackgroundJob> finishedJobs = new ArrayList<>();
+                        for (BackgroundJob bj : backgroundJobs) {
+                            if (!bj.process.isAlive()) {
+                                finishedJobs.add(bj);
                             }
-                        } else {
-                            // If it died before this loop run, check overall relative historical order
-                            int totalAliveCount = 0;
-                            for (BackgroundJob bj : backgroundJobs) {
-                                if (bj.process.isAlive()) totalAliveCount++;
-                            }
-                            if (totalAliveCount == 0) marker = "+";
+                        }
+                        int finishedIdx = finishedJobs.indexOf(job);
+                        if (finishedIdx == finishedJobs.size() - 1) {
+                            marker = "+";
+                        } else if (finishedIdx == finishedJobs.size() - 2) {
+                            marker = "-";
                         }
 
                         String statusField = String.format("%-24s", "Done");
