@@ -20,8 +20,13 @@ public class Main {
                 continue;
             }
 
-            String[] splitInput = input.split("\\s+");
-            String command = splitInput[0];
+            // Parse arguments handling single quotes correctly
+            List<String> argsList = parseArguments(input);
+            if (argsList.isEmpty()) {
+                continue;
+            }
+
+            String command = argsList.get(0);
 
             // 1. Handle 'exit' builtin
             if (command.equals("exit")) {
@@ -30,8 +35,9 @@ public class Main {
 
             // 2. Handle 'echo' builtin
             else if (command.equals("echo")) {
-                String arguments = input.substring(input.indexOf("echo") + 4).trim();
-                System.out.println(arguments);
+                // Print all arguments separated by a single space
+                List<String> echoArgs = argsList.subList(1, argsList.size());
+                System.out.println(String.join(" ", echoArgs));
             }
 
             // 3. Handle 'pwd' builtin
@@ -39,33 +45,26 @@ public class Main {
                 System.out.println(currentDir.toString());
             }
 
-            // 4. Handle 'cd' builtin (Supports Absolute, Relative, and Home directory paths)
+            // 4. Handle 'cd' builtin
             else if (command.equals("cd")) {
-                if (splitInput.length < 2) {
-                    continue; 
+                if (argsList.size() < 2) {
+                    continue;
                 }
-                String targetPathStr = splitInput[1];
+                String targetPathStr = argsList.get(1);
                 Path targetPath;
 
-                // Handle the tilde (~) expansion for the home directory
                 if (targetPathStr.equals("~")) {
                     String homeEnv = System.getenv("HOME");
                     if (homeEnv == null) {
-                        // Fallback for Windows environments during local testing
                         homeEnv = System.getenv("USERPROFILE");
                     }
                     targetPath = Path.of(homeEnv);
-                } 
-                // Handle absolute paths
-                else if (targetPathStr.startsWith("/")) {
+                } else if (targetPathStr.startsWith("/")) {
                     targetPath = Path.of(targetPathStr);
-                } 
-                // Handle relative paths
-                else {
+                } else {
                     targetPath = currentDir.resolve(targetPathStr).normalize();
                 }
 
-                // Verify if the calculated directory path actually exists
                 if (Files.exists(targetPath) && Files.isDirectory(targetPath)) {
                     currentDir = targetPath.toAbsolutePath().normalize();
                 } else {
@@ -75,10 +74,10 @@ public class Main {
 
             // 5. Handle 'type' builtin
             else if (command.equals("type")) {
-                if (splitInput.length < 2) {
+                if (argsList.size() < 2) {
                     continue;
                 }
-                String arg = splitInput[1];
+                String arg = argsList.get(1);
                 
                 if (arg.equals("echo") || arg.equals("exit") || arg.equals("type") || arg.equals("pwd") || arg.equals("cd")) {
                     System.out.println(arg + " is a shell builtin");
@@ -92,25 +91,53 @@ public class Main {
                 }
             }
 
-            // 6. Handle external program execution
+            // 6. Handle external program execution (e.g., cat)
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
-                    List<String> commandList = new ArrayList<>();
-                    for (String part : splitInput) {
-                        commandList.add(part);
-                    }
-
-                    ProcessBuilder pb = new ProcessBuilder(commandList);
+                    ProcessBuilder pb = new ProcessBuilder(argsList);
                     pb.directory(currentDir.toFile());
-                    pb.inheritIO(); 
+                    pb.inheritIO();
                     Process process = pb.start();
-                    process.waitFor(); 
+                    process.waitFor();
                 } else {
-                    System.out.println(input + ": command not found");
+                    System.out.println(command + ": command not found");
                 }
             }
         }
+    }
+
+    // Custom parser to handle unquoted spaces, single quotes, and concatenation
+    private static List<String> parseArguments(String input) {
+        List<String> result = new ArrayList<>();
+        StringBuilder currentArg = new StringBuilder();
+        boolean inSingleQuotes = false;
+        boolean hasContent = false; // Tracks if we've built an arg (handles empty quotes '')
+
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+
+            if (c == '\'') {
+                inSingleQuotes = !inSingleQuotes;
+                hasContent = true; // Mark that we hit quotes, so even '' generates an argument block context if adjacent
+            } else if (c == ' ' && !inSingleQuotes) {
+                // Space outside quotes terminates the current argument block
+                if (currentArg.length() > 0 || hasContent) {
+                    result.add(currentArg.toString());
+                    currentArg.setLength(0);
+                    hasContent = false;
+                }
+            } else {
+                currentArg.append(c);
+            }
+        }
+
+        // Add the last remaining token if any
+        if (currentArg.length() > 0 || hasContent) {
+            result.add(currentArg.toString());
+        }
+
+        return result;
     }
 
     private static String findInPath(String command) {
