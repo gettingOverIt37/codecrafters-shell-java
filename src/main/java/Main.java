@@ -17,12 +17,23 @@ public class Main {
 
             // 2. Handle 'echo' builtin
             else if (input.startsWith("echo ")) {
-                // Extract everything after "echo " (5 characters)
                 String arguments = input.substring(5);
                 System.out.println(arguments);
             }
 
-            // 3. Handle invalid commands
+            // 3. Handle 'type' builtin
+            else if (input.startsWith("type ")) {
+                String arg = input.substring(5).trim();
+                
+                // Check if the argument is a known builtin
+                if (arg.equals("echo") || arg.equals("exit") || arg.equals("type")) {
+                    System.out.println(arg + " is a shell builtin");
+                } else {
+                    System.out.println(arg + ": not found");
+                }
+            }
+
+            // 4. Handle invalid commands
             else {
                 System.out.println(input + ": command not found");
             }
