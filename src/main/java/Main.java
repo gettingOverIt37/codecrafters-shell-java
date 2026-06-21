@@ -4,6 +4,7 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Scanner;
 
@@ -150,30 +151,41 @@ public class Main {
                 outTarget.println(currentDir.toString());
             }
 
-            // 4. Handle 'jobs' builtin (Multi-job recognition with current/previous markers)
+            // 4. Handle 'jobs' builtin (Includes reaping and unique status layouts)
             else if (command.equals("jobs")) {
-                // Collect living active jobs to find historical proximity
-                List<BackgroundJob> activeJobs = new ArrayList<>();
+                // Keep track of all living jobs first to properly compute +/- markers
+                List<BackgroundJob> livingJobs = new ArrayList<>();
                 for (BackgroundJob job : backgroundJobs) {
                     if (job.process.isAlive()) {
-                        activeJobs.add(job);
+                        livingJobs.add(job);
                     }
                 }
 
-                int activeSize = activeJobs.size();
-                for (int i = 0; i < activeSize; i++) {
-                    BackgroundJob job = activeJobs.get(i);
+                Iterator<BackgroundJob> iterator = backgroundJobs.iterator();
+                while (iterator.hasNext()) {
+                    BackgroundJob job = iterator.next();
                     
-                    // Assign markers depending on chronological order
-                    String marker = " ";
-                    if (i == activeSize - 1) {
-                        marker = "+"; // Most recent
-                    } else if (i == activeSize - 2) {
-                        marker = "-"; // Second most recent
-                    }
+                    if (job.process.isAlive()) {
+                        // Calculate relative marker among living active items
+                        int activeIdx = livingJobs.indexOf(job);
+                        String marker = " ";
+                        if (activeIdx == livingJobs.size() - 1) {
+                            marker = "+";
+                        } else if (activeIdx == livingJobs.size() - 2) {
+                            marker = "-";
+                        }
 
-                    String statusField = String.format("%-24s", "Running");
-                    outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString);
+                        String statusField = String.format("%-24s", "Running");
+                        outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString + " &");
+                    } else {
+                        // Process has exited: Print with status Done and NO trailing '&'
+                        String marker = "+"; // Default to primary marker for reaped standalone stage jobs
+                        String statusField = String.format("%-24s", "Done");
+                        outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString);
+                        
+                        // Reap the completed background task from the tracking collection
+                        iterator.remove();
+                    }
                 }
             }
 
@@ -260,7 +272,8 @@ public class Main {
                     
                     if (isBackground) {
                         System.out.println("[" + nextJobId + "] " + process.pid());
-                        backgroundJobs.add(new BackgroundJob(nextJobId++, process, String.join(" ", commandArgs) + " &"));
+                        // Keep track of the core command name string
+                        backgroundJobs.add(new BackgroundJob(nextJobId++, process, String.join(" ", commandArgs)));
                     } else {
                         process.waitFor();
                     }
