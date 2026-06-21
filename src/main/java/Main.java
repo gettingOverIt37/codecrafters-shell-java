@@ -1,4 +1,5 @@
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,7 +12,6 @@ public class Main {
 
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
-        // Save the original system out stream so we can restore it after redirections
         PrintStream originalOut = System.out;
 
         while (true) {
@@ -28,11 +28,10 @@ public class Main {
                 continue;
             }
 
-            // --- REDIRECTION LOGIC ---
+            // --- REDIRECTION PARSING ---
             String redirectFile = null;
             int redirectIndex = -1;
 
-            // Check if '>' or '1>' is present in the arguments list
             for (int i = 0; i < argsList.size(); i++) {
                 String arg = argsList.get(i);
                 if (arg.equals(">") || arg.equals("1>")) {
@@ -44,54 +43,54 @@ public class Main {
                 }
             }
 
-            // If a redirect operator was found, trim the arguments to exclude the operator and file path
+            // Extract core arguments before the redirection operators
+            List<String> commandArgs = argsList;
             if (redirectIndex != -1) {
-                if (redirectFile != null) {
-                    // Resolve file target path relative to currentDir if it's relative
-                    Path targetFile = currentDir.resolve(redirectFile).normalize();
-                    // Ensure parent directories exist
-                    if (targetFile.getParent() != null) {
-                        Files.createDirectories(targetFile.getParent());
-                    }
-                    // Redirect Java's System.out to the target file
-                    PrintStream fileOut = new PrintStream(targetFile.toFile());
-                    System.setOut(fileOut);
-                }
-                // Keep only the arguments before the redirection operator
-                argsList = new ArrayList<>(argsList.subList(0, redirectIndex));
+                commandArgs = new ArrayList<>(argsList.subList(0, redirectIndex));
             }
 
-            if (argsList.isEmpty()) {
-                // Restore stream and continue if there's no command left
-                System.setOut(originalOut);
+            if (commandArgs.isEmpty()) {
                 continue;
             }
 
-            String command = argsList.get(0);
+            String command = commandArgs.get(0);
+            PrintStream outTarget = originalOut;
+            FileOutputStream fos = null;
+
+            // Setup file target if redirection is active
+            if (redirectIndex != -1 && redirectFile != null) {
+                Path targetFile = currentDir.resolve(redirectFile).normalize();
+                if (targetFile.getParent() != null) {
+                    Files.createDirectories(targetFile.getParent());
+                }
+                fos = new FileOutputStream(targetFile.toFile());
+                outTarget = new PrintStream(fos);
+            }
 
             // 1. Handle 'exit' builtin
             if (command.equals("exit")) {
+                if (fos != null) fos.close();
                 break;
             }
 
             // 2. Handle 'echo' builtin
             else if (command.equals("echo")) {
-                List<String> echoArgs = argsList.subList(1, argsList.size());
-                System.out.println(String.join(" ", echoArgs));
+                List<String> echoArgs = commandArgs.subList(1, commandArgs.size());
+                outTarget.println(String.join(" ", echoArgs));
             }
 
             // 3. Handle 'pwd' builtin
             else if (command.equals("pwd")) {
-                System.out.println(currentDir.toString());
+                outTarget.println(currentDir.toString());
             }
 
             // 4. Handle 'cd' builtin
             else if (command.equals("cd")) {
-                if (argsList.size() < 2) {
-                    System.setOut(originalOut);
+                if (commandArgs.size() < 2) {
+                    if (fos != null) fos.close();
                     continue;
                 }
-                String targetPathStr = argsList.get(1);
+                String targetPathStr = commandArgs.get(1);
                 Path targetPath;
 
                 if (targetPathStr.equals("~")) {
@@ -115,20 +114,20 @@ public class Main {
 
             // 5. Handle 'type' builtin
             else if (command.equals("type")) {
-                if (argsList.size() < 2) {
-                    System.setOut(originalOut);
+                if (commandArgs.size() < 2) {
+                    if (fos != null) fos.close();
                     continue;
                 }
-                String arg = argsList.get(1);
+                String arg = commandArgs.get(1);
                 
                 if (arg.equals("echo") || arg.equals("exit") || arg.equals("type") || arg.equals("pwd") || arg.equals("cd")) {
-                    System.out.println(arg + " is a shell builtin");
+                    outTarget.println(arg + " is a shell builtin");
                 } else {
                     String executablePath = findInPath(arg);
                     if (executablePath != null) {
-                        System.out.println(arg + " is " + executablePath);
+                        outTarget.println(arg + " is " + executablePath);
                     } else {
-                        System.out.println(arg + ": not found");
+                        outTarget.println(arg + ": not found");
                     }
                 }
             }
@@ -137,14 +136,15 @@ public class Main {
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
-                    List<String> commandList = new ArrayList<>(argsList);
+                    List<String> commandList = new ArrayList<>(commandArgs);
                     commandList.set(0, executablePath);
 
                     ProcessBuilder pb = new ProcessBuilder(commandList);
                     pb.directory(currentDir.toFile());
                     
-                    // Direct standard error to original terminal, but pipe stdout manually or let it inherit System.out context
+                    // Direct standard error straight to terminal
                     pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    
                     if (redirectIndex != -1 && redirectFile != null) {
                         Path targetFile = currentDir.resolve(redirectFile).normalize();
                         pb.redirectOutput(targetFile.toFile());
@@ -159,10 +159,10 @@ public class Main {
                 }
             }
 
-            // ALWAYS reset standard output back to the terminal prompt stream
-            if (System.out != originalOut) {
-                System.out.close();
-                System.setOut(originalOut);
+            // Safely close the file stream context if used
+            if (fos != null) {
+                outTarget.flush();
+                fos.close();
             }
         }
     }
