@@ -98,7 +98,7 @@ public class Main {
 
             if (commandArgs.isEmpty()) continue;
 
-            // --- PIPELINE HANDLER (SEQUENTIAL DATASTREAM TRANSFER) ---
+            // --- PIPELINE HANDLER (CONCURRENT THREADED STREAM TRANSFER) ---
             if (commandArgs.contains("|")) {
                 List<List<String>> stages = new ArrayList<>();
                 List<String> currentStage = new ArrayList<>();
@@ -112,68 +112,94 @@ public class Main {
                 }
                 stages.add(currentStage);
 
-                byte[] currentPipelineInput = new byte[0]; // Start with empty input for first stage
+                int numStages = stages.size();
+                InputStream pipelineIn = System.in;
+                List<Thread> activeThreads = new ArrayList<>();
+                List<Process> activeProcesses = new ArrayList<>();
 
-                for (int i = 0; i < stages.size(); i++) {
+                for (int i = 0; i < numStages; i++) {
                     List<String> stageArgs = stages.get(i);
-                    boolean isLast = (i == stages.size() - 1);
+                    boolean isLast = (i == numStages - 1);
                     String cmd = stageArgs.get(0);
 
-                    ByteArrayOutputStream stageOutputBuffer = new ByteArrayOutputStream();
+                    OutputStream pipelineOut = originalOut;
+                    PipedInputStream nextStageIn = null;
+
+                    if (!isLast) {
+                        PipedOutputStream pipedOut = new PipedOutputStream();
+                        nextStageIn = new PipedInputStream(pipedOut);
+                        pipelineOut = pipedOut;
+                    } else if (redirectFile != null) {
+                        Path targetFile = currentDir.resolve(redirectFile).normalize();
+                        if (targetFile.getParent() != null) {
+                            Files.createDirectories(targetFile.getParent());
+                        }
+                        pipelineOut = new FileOutputStream(targetFile.toFile(), isAppend);
+                    }
+
+                    final InputStream currentIn = pipelineIn;
+                    final OutputStream currentOut = pipelineOut;
 
                     if (isBuiltin(cmd)) {
-                        // Execute built-in using our internal routing streams
-                        executeBuiltin(stageArgs, new ByteArrayInputStream(currentPipelineInput), stageOutputBuffer, originalErr);
+                        Thread builtinThread = new Thread(() -> {
+                            try {
+                                executeBuiltin(stageArgs, currentIn, currentOut, originalErr);
+                            } catch (Exception e) {
+                                e.printStackTrace(originalErr);
+                            } finally {
+                                try { if (currentOut != originalOut) currentOut.close(); } catch (Exception ignored) {}
+                                try { if (currentIn != System.in) currentIn.close(); } catch (Exception ignored) {}
+                            }
+                        });
+                        activeThreads.add(builtinThread);
+                        builtinThread.start();
                     } else {
-                        // Execute external program via explicit stream piping
-                        String executablePath = findInPath(cmd);
-                        if (executablePath != null) {
-                            ProcessBuilder pb = new ProcessBuilder(stageArgs);
-                            pb.directory(currentDir.toFile());
-                            
-                            // Let standard error leak directly to terminal
-                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                        ProcessBuilder pb = new ProcessBuilder(stageArgs);
+                        pb.directory(currentDir.toFile());
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
 
-                            Process p = pb.start();
+                        Process process = pb.start();
+                        activeProcesses.add(process);
 
-                            // Feed previous pipeline input into the process stdin
-                            if (currentPipelineInput.length > 0) {
-                                try (OutputStream os = p.getOutputStream()) {
-                                    os.write(currentPipelineInput);
-                                    os.flush();
+                        // Async pump stdin forward down the loop 
+                        if (currentIn != System.in) {
+                            Thread inputPump = new Thread(() -> {
+                                try (currentIn; OutputStream os = process.getOutputStream()) {
+                                    byte[] buffer = new byte[1024];
+                                    int bytesRead;
+                                    while ((bytesRead = currentIn.read(buffer)) != -1) {
+                                        os.write(buffer, 0, bytesRead);
+                                        os.flush();
+                                    }
+                                } catch (IOException ignored) {}
+                            });
+                            inputPump.start();
+                        } else {
+                            try { process.getOutputStream().close(); } catch (IOException ignored) {}
+                        }
+
+                        // Async pump stdout without blocking on EOF parameters
+                        Thread outputPump = new Thread(() -> {
+                            try (InputStream is = process.getInputStream(); currentOut) {
+                                byte[] buffer = new byte[1024];
+                                int bytesRead;
+                                while ((bytesRead = is.read(buffer)) != -1) {
+                                    currentOut.write(buffer, 0, bytesRead);
+                                    currentOut.flush();
                                 }
-                            } else {
-                                p.getOutputStream().close();
-                            }
-
-                            // Capture process stdout completely into our buffer
-                            try (InputStream is = p.getInputStream()) {
-                                is.transferTo(stageOutputBuffer);
-                            }
-                            p.waitFor();
-                        } else {
-                            originalErr.println(cmd + ": command not found");
-                        }
+                            } catch (IOException ignored) {}
+                        });
+                        activeThreads.add(outputPump);
+                        outputPump.start();
                     }
 
-                    // Forward captured buffer downstream
-                    currentPipelineInput = stageOutputBuffer.toByteArray();
+                    pipelineIn = nextStageIn;
+                }
 
-                    // If it's the last stage, push to real terminal stdout or redirection file targets
-                    if (isLast) {
-                        if (redirectFile != null) {
-                            Path targetFile = currentDir.resolve(redirectFile).normalize();
-                            if (targetFile.getParent() != null) {
-                                Files.createDirectories(targetFile.getParent());
-                            }
-                            try (FileOutputStream fos = new FileOutputStream(targetFile.toFile(), isAppend)) {
-                                fos.write(currentPipelineInput);
-                            }
-                        } else {
-                            originalOut.write(currentPipelineInput);
-                            originalOut.flush();
-                        }
-                    }
+                // If not running in the background, block until foreground operations terminate cleanly
+                if (!isBackground) {
+                    for (Thread t : activeThreads) t.join();
+                    for (Process p : activeProcesses) p.waitFor();
                 }
                 continue;
             }
