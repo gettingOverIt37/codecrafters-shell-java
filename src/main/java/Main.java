@@ -150,15 +150,30 @@ public class Main {
                 outTarget.println(currentDir.toString());
             }
 
-            // 4. Handle 'jobs' builtin
+            // 4. Handle 'jobs' builtin (Multi-job recognition with current/previous markers)
             else if (command.equals("jobs")) {
+                // Collect living active jobs to find historical proximity
+                List<BackgroundJob> activeJobs = new ArrayList<>();
                 for (BackgroundJob job : backgroundJobs) {
                     if (job.process.isAlive()) {
-                        // Pad status field "Running" to 24 characters
-                        String statusField = String.format("%-24s", "Running");
-                        // Fixed strict string formatting to match expected syntax precisely
-                        outTarget.println("[" + job.id + "]+  " + statusField + job.commandString);
+                        activeJobs.add(job);
                     }
+                }
+
+                int activeSize = activeJobs.size();
+                for (int i = 0; i < activeSize; i++) {
+                    BackgroundJob job = activeJobs.get(i);
+                    
+                    // Assign markers depending on chronological order
+                    String marker = " ";
+                    if (i == activeSize - 1) {
+                        marker = "+"; // Most recent
+                    } else if (i == activeSize - 2) {
+                        marker = "-"; // Second most recent
+                    }
+
+                    String statusField = String.format("%-24s", "Running");
+                    outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString);
                 }
             }
 
@@ -244,7 +259,7 @@ public class Main {
                     Process process = pb.start();
                     
                     if (isBackground) {
-                        System.out.println("[1] " + process.pid());
+                        System.out.println("[" + nextJobId + "] " + process.pid());
                         backgroundJobs.add(new BackgroundJob(nextJobId++, process, String.join(" ", commandArgs) + " &"));
                     } else {
                         process.waitFor();
