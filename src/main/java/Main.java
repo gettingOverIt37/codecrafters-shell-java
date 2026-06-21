@@ -152,34 +152,60 @@ public class Main {
 
             // 4. Handle 'jobs' builtin
             else if (command.equals("jobs")) {
-                // The markers are evaluated against the list of ALL jobs present at the 
-                // start of the 'jobs' call (both Running and newly Done ones)
-                int totalJobs = backgroundJobs.size();
+                // Find the highest and second-highest job IDs that will remain alive
+                int maxAliveId = -1;
+                int secondMaxAliveId = -1;
+
+                for (BackgroundJob job : backgroundJobs) {
+                    if (job.process.isAlive()) {
+                        if (job.id > maxAliveId) {
+                            secondMaxAliveId = maxAliveId;
+                            maxAliveId = job.id;
+                        } else if (job.id > secondMaxAliveId) {
+                            secondMaxAliveId = job.id;
+                        }
+                    }
+                }
 
                 Iterator<BackgroundJob> iterator = backgroundJobs.iterator();
-                int index = 0;
                 while (iterator.hasNext()) {
                     BackgroundJob job = iterator.next();
                     
-                    // Markers are based on their relative index positions in the current table snapshot
-                    String marker = " ";
-                    if (index == totalJobs - 1) {
-                        marker = "+"; // Highest job number gets +
-                    } else if (index == totalJobs - 2) {
-                        marker = "-"; // Second highest gets -
-                    }
-
                     if (job.process.isAlive()) {
+                        String marker = " ";
+                        if (job.id == maxAliveId) {
+                            marker = "+";
+                        } else if (job.id == secondMaxAliveId) {
+                            marker = "-";
+                        }
+
                         String statusField = String.format("%-24s", "Running");
                         outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString + " &");
                     } else {
+                        // For jobs completing right now, calculate their marker based on the current full snapshot
+                        String marker = " ";
+                        int currentMax = -1;
+                        int currentSecond = -1;
+                        for (BackgroundJob bj : backgroundJobs) {
+                            if (bj.id > currentMax) {
+                                currentSecond = currentMax;
+                                currentMax = bj.id;
+                            } else if (bj.id > currentSecond) {
+                                currentSecond = bj.id;
+                            }
+                        }
+
+                        if (job.id == currentMax) {
+                            marker = "+";
+                        } else if (job.id == currentSecond) {
+                            marker = "-";
+                        }
+
                         String statusField = String.format("%-24s", "Done");
                         outTarget.println("[" + job.id + "]" + marker + "  " + statusField + job.commandString);
                         
-                        // Reap it now so it won't appear on the next jobs execution
                         iterator.remove();
                     }
-                    index++;
                 }
             }
 
