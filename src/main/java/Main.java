@@ -34,11 +34,20 @@ public class Main {
             String redirectErrFile = null;
             int redirectIndex = -1;
             int redirectErrIndex = -1;
+            boolean isAppend = false; // Track if we need to append or overwrite
 
             for (int i = 0; i < argsList.size(); i++) {
                 String arg = argsList.get(i);
-                if (arg.equals(">") || arg.equals("1>")) {
+                if (arg.equals(">>") || arg.equals("1>>")) {
                     redirectIndex = i;
+                    isAppend = true;
+                    if (i + 1 < argsList.size()) {
+                        redirectFile = argsList.get(i + 1);
+                    }
+                    break;
+                } else if (arg.equals(">") || arg.equals("1>")) {
+                    redirectIndex = i;
+                    isAppend = false;
                     if (i + 1 < argsList.size()) {
                         redirectFile = argsList.get(i + 1);
                     }
@@ -70,13 +79,14 @@ public class Main {
             FileOutputStream fosOut = null;
             FileOutputStream fosErr = null;
 
-            // Setup file target if stdout redirection is active
+            // Setup file target if stdout redirection (overwrite or append) is active
             if (redirectIndex != -1 && redirectFile != null) {
                 Path targetFile = currentDir.resolve(redirectFile).normalize();
                 if (targetFile.getParent() != null) {
                     Files.createDirectories(targetFile.getParent());
                 }
-                fosOut = new FileOutputStream(targetFile.toFile());
+                // Pass the isAppend flag here (true for >>, false for >)
+                fosOut = new FileOutputStream(targetFile.toFile(), isAppend);
                 outTarget = new PrintStream(fosOut);
             }
 
@@ -165,10 +175,14 @@ public class Main {
                     ProcessBuilder pb = new ProcessBuilder(commandArgs);
                     pb.directory(currentDir.toFile());
                     
-                    // Handle stdout targeting
+                    // Handle stdout targeting (ProcessBuilder natively handles append mode automatically if FileOutputStream is append)
                     if (redirectIndex != -1 && redirectFile != null) {
                         Path targetFile = currentDir.resolve(redirectFile).normalize();
-                        pb.redirectOutput(targetFile.toFile());
+                        if (isAppend) {
+                            pb.redirectOutput(ProcessBuilder.Redirect.appendTo(targetFile.toFile()));
+                        } else {
+                            pb.redirectOutput(targetFile.toFile());
+                        }
                     } else {
                         pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                     }
@@ -188,7 +202,7 @@ public class Main {
                 }
             }
 
-            // Clean up and close streams safely at the end of the loop iteration
+            // Clean up streams safely
             if (fosOut != null) {
                 outTarget.flush();
                 fosOut.close();
