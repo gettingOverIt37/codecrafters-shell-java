@@ -20,7 +20,6 @@ public class Main {
                 continue;
             }
 
-            // Parse arguments handling single quotes, double quotes, and backslashes
             List<String> argsList = parseArguments(input);
             if (argsList.isEmpty()) {
                 continue;
@@ -106,7 +105,6 @@ public class Main {
         }
     }
 
-    // Custom parser updated to handle backslash escaping outside quotes
     private static List<String> parseArguments(String input) {
         List<String> result = new ArrayList<>();
         StringBuilder currentArg = new StringBuilder();
@@ -117,26 +115,51 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
 
-            // Handle backslash escaping outside quotes
+            // 1. Backslashes OUTSIDE of all quotes
             if (c == '\\' && !inSingleQuotes && !inDoubleQuotes) {
                 if (i + 1 < input.length()) {
-                    i++; // Move to the escaped character
+                    i++; 
                     currentArg.append(input.charAt(i));
                     hasContent = true;
                 }
-            } else if (c == '\'' && !inDoubleQuotes) {
+            } 
+            // 2. Backslashes INSIDE double quotes
+            else if (c == '\\' && inDoubleQuotes) {
+                if (i + 1 < input.length()) {
+                    char nextChar = input.charAt(i + 1);
+                    // Only escape if followed by ", \, $, `, or newline
+                    if (nextChar == '"' || nextChar == '\\' || nextChar == '$' || nextChar == '`') {
+                        currentArg.append(nextChar);
+                        i++; // Skip the escaped character
+                    } else {
+                        currentArg.append(c); // Treat backslash literally
+                    }
+                    hasContent = true;
+                } else {
+                    currentArg.append(c);
+                    hasContent = true;
+                }
+            } 
+            // 3. Handle Single Quotes state
+            else if (c == '\'' && !inDoubleQuotes) {
                 inSingleQuotes = !inSingleQuotes;
                 hasContent = true;
-            } else if (c == '"' && !inSingleQuotes) {
+            } 
+            // 4. Handle Double Quotes state
+            else if (c == '"' && !inSingleQuotes) {
                 inDoubleQuotes = !inDoubleQuotes;
                 hasContent = true;
-            } else if (c == ' ' && !inSingleQuotes && !inDoubleQuotes) {
+            } 
+            // 5. Handle spaces breaking arguments outside quotes
+            else if (c == ' ' && !inSingleQuotes && !inDoubleQuotes) {
                 if (currentArg.length() > 0 || hasContent) {
                     result.add(currentArg.toString());
                     currentArg.setLength(0);
                     hasContent = false;
                 }
-            } else {
+            } 
+            // 6. Regular characters
+            else {
                 currentArg.append(c);
             }
         }
