@@ -81,6 +81,18 @@ public class Main {
                 continue;
             }
 
+            // --- BACKGROUND JOB CHECK ---
+            boolean isBackground = false;
+            if (commandArgs.get(commandArgs.size() - 1).equals("&")) {
+                isBackground = true;
+                // Strip the '&' operator from the execution context
+                commandArgs = new ArrayList<>(commandArgs.subList(0, commandArgs.size() - 1));
+            }
+
+            if (commandArgs.isEmpty()) {
+                continue;
+            }
+
             String command = commandArgs.get(0);
             PrintStream outTarget = originalOut;
             PrintStream errTarget = originalErr;
@@ -123,9 +135,9 @@ public class Main {
                 outTarget.println(currentDir.toString());
             }
 
-            // 4. Handle 'jobs' builtin (Empty implementation for this stage)
+            // 4. Handle 'jobs' builtin
             else if (command.equals("jobs")) {
-                // Intentionally left blank as required
+                // Keep empty as requested in prior stage specifications
             }
 
             // 5. Handle 'cd' builtin
@@ -157,7 +169,7 @@ public class Main {
                 }
             }
 
-            // 6. Handle 'type' builtin (Updated to include 'jobs')
+            // 6. Handle 'type' builtin
             else if (command.equals("type")) {
                 if (commandArgs.size() < 2) {
                     if (fosOut != null) fosOut.close();
@@ -208,7 +220,14 @@ public class Main {
                     }
                     
                     Process process = pb.start();
-                    process.waitFor();
+                    
+                    if (isBackground) {
+                        // Print background job layout configuration sequentially mapping to process ID
+                        System.out.println("[1] " + process.pid());
+                    } else {
+                        // For foreground processes, halt and block thread processing until execution terminates
+                        process.waitFor();
+                    }
                 } else {
                     errTarget.println(command + ": command not found");
                 }
