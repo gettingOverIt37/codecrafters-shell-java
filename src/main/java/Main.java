@@ -136,13 +136,10 @@ public class Main {
             else {
                 String executablePath = findInPath(command);
                 if (executablePath != null) {
-                    List<String> commandList = new ArrayList<>(commandArgs);
-                    commandList.set(0, executablePath);
-
-                    ProcessBuilder pb = new ProcessBuilder(commandList);
+                    // Pass commandArgs directly so Arg #0 matches exactly what was typed
+                    ProcessBuilder pb = new ProcessBuilder(commandArgs);
                     pb.directory(currentDir.toFile());
                     
-                    // Direct standard error straight to terminal
                     pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                     
                     if (redirectIndex != -1 && redirectFile != null) {
